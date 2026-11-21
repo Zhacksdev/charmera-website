@@ -7,18 +7,13 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 const NAV_ITEMS = [
-  { href: '/overview', label: 'Overview' },
-  { href: '/sessions', label: 'Sesi' },
-  { href: '/revenue', label: 'Pendapatan' },
-  { href: '/frames', label: 'Frame' },
-  { href: '/pricing', label: 'Harga' },
-  { href: '/output', label: 'Output' },
-  { href: '/timers', label: 'Timer' },
-  { href: '/camera', label: 'Kamera' },
-  { href: '/printer', label: 'Printer' },
-  { href: '/health', label: 'Kesehatan' },
-  { href: '/logs', label: 'Log' },
-  { href: '/settings', label: 'Pengaturan' },
+  { href: '/overview', label: 'Ringkasan', icon: '📊' },
+  { href: '/sessions', label: 'Sesi', icon: '🎞️' },
+  { href: '/revenue', label: 'Pendapatan & Harga', icon: '💰' },
+  { href: '/frames', label: 'Frame', icon: '🖼️' },
+  { href: '/output', label: 'Output', icon: '📦' },
+  { href: '/timers', label: 'Timer', icon: '⏱️' },
+  { href: '/device', label: 'Perangkat', icon: '🖨️' },
 ]
 
 export default function DashboardLayout({
@@ -80,7 +75,7 @@ export default function DashboardLayout({
                     : 'hover:bg-cream/20 text-cream opacity-90 hover:opacity-100'
                 }`}
               >
-                {item.label}
+                <span aria-hidden="true" className="mr-2">{item.icon}</span>{item.label}
               </Link>
             )
           })}

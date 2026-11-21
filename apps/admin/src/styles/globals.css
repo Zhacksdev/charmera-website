@@ -45,3 +45,25 @@ button {
   border: 1px solid var(--line);
   padding: 16px;
 }
+
+/* ---- komponen UI dashboard (dipakai semua halaman admin) ---- */
+@layer components {
+  .page-title { @apply text-2xl font-extrabold text-char; }
+  .page-hint { @apply mt-1 text-sm text-char/70; }
+  .input { @apply w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-char outline-none focus:border-cherry focus:ring-2 focus:ring-cherry/20; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-cherry px-5 py-2.5 text-sm font-bold text-cream hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-dark { @apply bg-char; }
+  .btn-ghost { @apply border border-line bg-white text-char hover:bg-cream; }
+  .btn-sm { @apply px-3 py-1.5 text-xs; }
+  .badge { @apply inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold; }
+  .badge-ok { @apply bg-emerald-100 text-emerald-800; }
+  .badge-warn { @apply bg-butter text-char; }
+  .badge-err { @apply bg-cherry text-cream; }
+  .badge-info { @apply bg-sky text-char; }
+  .badge-gray { @apply bg-line text-char; }
+  .notice { @apply mt-4 rounded-lg px-4 py-3 text-sm font-semibold; }
+  .notice-ok { @apply bg-emerald-100 text-emerald-800; }
+  .notice-err { @apply bg-cherry/10 text-cherry; }
+  .tab { @apply -mb-px border-b-2 border-transparent px-4 py-2 text-sm font-bold text-char/60 hover:text-char; }
+  .tab-active { @apply border-cherry text-cherry; }
+}

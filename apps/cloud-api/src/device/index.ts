@@ -100,7 +100,12 @@ deviceRouter.post('/sessions', async (req, res) => {
     }
 
     // 'synced' hanya setelah file terunggah (/complete); jangan turunkan status yang sudah synced
-    const { data: existing } = await supabase.from('sessions').select('sync_status').eq('id', s.id).maybeSingle()
+    const { data: existing } = await supabase.from('sessions').select('sync_status, status').eq('id', s.id).maybeSingle()
+
+    // kiriman lama (retry) tidak boleh menurunkan sesi yang sudah selesai kembali ke 'processing'
+    if (s.status === 'processing' && ['completed', 'failed', 'abandoned'].includes(existing?.status)) {
+      return res.json({ status: 'received' })
+    }
 
     const { error } = await supabase
       .from('sessions')

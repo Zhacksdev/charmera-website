@@ -24,13 +24,24 @@ function verifyPin(pin: string): boolean {
   return crypto.timingSafeEqual(Buffer.from(sha256(pin)), Buffer.from(OPERATOR_PIN_HASH))
 }
 
+// 5 PIN salah dari satu IP = diblok 60 dtk (PIN 6 digit bisa ditebak lewat wifi booth tanpa ini)
+const pinFails = new Map<string, { n: number; until: number }>()
+
 router.use((req, res, next) => {
+  const ip = req.ip || 'unknown'
+  const fail = pinFails.get(ip) || { n: 0, until: 0 }
+  if (fail.until > Date.now()) return res.status(429).json({ error: 'Terlalu banyak percobaan, coba lagi sebentar' })
+
   const pin = req.headers['x-operator-pin'] || req.body?.pin
-  
+
   if (!pin || !verifyPin(String(pin))) {
+    fail.n += 1
+    if (fail.n >= 5) { fail.n = 0; fail.until = Date.now() + 60000 }
+    pinFails.set(ip, fail)
     return res.status(401).json({ error: 'Invalid PIN' })
   }
-  
+
+  pinFails.delete(ip)
   next()
 })
 
@@ -65,23 +76,6 @@ router.put('/printer', async (req, res) => {
     }
     logger.error({ err }, 'Failed to save printer settings')
     res.status(500).json({ error: 'Gagal menyimpan pengaturan printer' })
-  }
-})
-
-router.post('/preflight', async (req, res) => {
-  try {
-    const printer = await getPrinterHealth()
-    const results = {
-      camera: { status: 'ok', message: 'Camera OK' },
-      disk: { status: 'ok', message: 'Disk OK' },
-      config: { status: 'ok', message: 'Config loaded' },
-      printer
-    }
-    
-    res.json(results)
-  } catch (err) {
-    logger.error({ err }, 'Preflight check failed')
-    res.status(500).json({ error: 'Preflight check failed' })
   }
 })
 

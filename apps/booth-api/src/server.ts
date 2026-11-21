@@ -28,6 +28,7 @@ const KIOSK_ORIGINS = (process.env.KIOSK_ORIGINS ||
 ).split(',')
 
 const app = express()
+app.set('trust proxy', 'loopback') // Caddy di 127.0.0.1 meneruskan IP asli lewat X-Forwarded-For
 
 app.use(cors({
   origin: KIOSK_ORIGINS,
@@ -72,6 +73,10 @@ process.on('SIGINT', () => {
 })
 
 async function boot() {
+  // tanpa ini QR menunjuk ke alamat kosong/salah dan tidak ada error yang terlihat
+  if (process.env.DEVICE_API_URL && !process.env.PUBLIC_BASE_URL) {
+    throw new Error('PUBLIC_BASE_URL wajib diisi bila DEVICE_API_URL diset (isi QR download)')
+  }
   runMigrations()
   await seedDefaults()
 

@@ -5,10 +5,11 @@ import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import QRCode from 'qrcode'
 import { StageHeader } from '../../components/StageHeader'
+import { useKioskStore } from '../../stores/kioskStore'
 
 const BOOTH_API = process.env.NEXT_PUBLIC_BOOTH_API_URL || ''
-// default bila timer_snapshot sesi tidak tersedia; nilai sebenarnya dari pengaturan admin
-const QR_TIMER = 15
+// default bila timer_snapshot sesi tidak tersedia; nilai sebenarnya dari pengaturan admin (Timer > Layar QR)
+const QR_TIMER = 10
 
 export default function ResultPage() {
   return <Suspense fallback={<main className="kiosk-page items-center justify-center text-cream">Menyiapkan QR...</main>}><ResultContent /></Suspense>
@@ -95,7 +96,9 @@ function ResultContent() {
 
   useEffect(() => {
     if (remainingSec <= 0) {
-      router.push(`/closing?session=${sessionId}`)
+      // waktu QR habis: reset sesi kiosk dan langsung ke Home untuk tamu berikutnya (tanpa layar closing)
+      useKioskStore.getState().reset()
+      router.push('/')
       return
     }
     

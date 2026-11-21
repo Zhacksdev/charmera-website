@@ -5,6 +5,7 @@ import { renderStrip } from './render-strip.js'
 import { renderGif } from './render-gif.js'
 import { renderLivePhoto, liveOutputPaths } from './render-live.js'
 import { existsSync } from 'fs'
+import { join } from 'path'
 import { completeSessionIfDone } from './session-flow.js'
 import { getConfig } from './config.js'
 import { queueOutput } from './sync-worker.js'
@@ -238,9 +239,4 @@ async function processRenderJob(job: any): Promise<string> {
 export function startRenderWorker() {
   setInterval(processRenderJobs, 2000)
   logger.info('Render worker started')
-}
-
-function join(...paths: string[]): string {
-  const { join: pathJoin } = require('path')
-  return pathJoin(...paths)
 }

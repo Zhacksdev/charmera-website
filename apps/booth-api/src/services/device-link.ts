@@ -93,7 +93,20 @@ async function runCommand(cmd: { id: string; type: string; session_id?: string |
   throw new Error(`Perintah tidak dikenal: ${cmd.type}`)
 }
 
+let polling = false
+
 export async function pollCommands(): Promise<void> {
+  // test print bisa lebih lama dari 10 dtk; tanpa ini perintah yang sama diambil dua kali
+  if (polling) return
+  polling = true
+  try {
+    await pollOnce()
+  } finally {
+    polling = false
+  }
+}
+
+async function pollOnce(): Promise<void> {
   let commands: Array<{ id: string; type: string; session_id?: string | null }>
   try {
     const res = await deviceFetch('/commands')

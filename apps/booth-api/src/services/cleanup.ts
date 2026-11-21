@@ -33,15 +33,6 @@ export function cleanupExpiredSessions(): void {
     }
   }
   
-  const oldSessions = db.prepare(`
-    SELECT id FROM sessions 
-    WHERE status IN ('completed', 'abandoned', 'failed') 
-    AND started_at < datetime('now', '-7 days')
-  `).all() as Array<{ id: string }>
-  
-  if (oldSessions.length > 0) {
-    logger.info({ count: oldSessions.length }, 'Found old sessions to archive')
-  }
 }
 
 export function stopCleanupJob(): void {
