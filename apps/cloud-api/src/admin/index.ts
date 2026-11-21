@@ -139,6 +139,28 @@ adminRouter.post('/frames', async (req, res) => {
   }
 })
 
+// urutan tampil frame di kiosk: ids berurutan -> sort_order 0..n-1 (satu kali bump versi config)
+adminRouter.put('/frames/order', async (req, res) => {
+  try {
+    const ids = req.body?.ids
+    if (!Array.isArray(ids) || ids.length === 0 || ids.some((i) => typeof i !== 'string')) {
+      return res.status(400).json({ error: 'ids harus berisi daftar id frame' })
+    }
+
+    const supabase = getSupabase()
+    const results = await Promise.all(ids.map((id: string, i: number) =>
+      supabase.from('frames').update({ sort_order: i }).eq('id', id).select('booth_id').single()
+    ))
+    const failed = results.find((r) => r.error)
+    if (failed?.error) return res.status(500).json({ error: failed.error.message })
+
+    await bumpConfigVersion(results[0].data!.booth_id)
+    res.json({ status: 'ok' })
+  } catch (err: any) {
+    res.status(503).json({ error: err.message })
+  }
+})
+
 adminRouter.patch('/frames/:id', async (req, res) => {
   try {
     const supabase = getSupabase()
