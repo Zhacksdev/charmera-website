@@ -13,6 +13,19 @@ async function getBoothId(reqBoothId?: string): Promise<string | null> {
   return data?.id || null
 }
 
+const REPORT_TZ = process.env.REPORT_TZ || 'Asia/Jakarta'
+
+// PostgREST memotong hasil di 1000 baris; ambil semua halaman supaya total pendapatan tidak diam-diam kecil
+async function fetchAll(build: () => any): Promise<any[]> {
+  const rows: any[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build().range(from, from + 999)
+    if (error) throw error
+    rows.push(...data)
+    if (data.length < 1000) return rows
+  }
+}
+
 // ---- Frame analysis (lokal via sharp, tanpa storage) ----
 
 adminRouter.post('/frames/analyze', async (req, res) => {
@@ -235,9 +248,9 @@ adminRouter.get('/sessions', async (req, res) => {
     const supabase = getSupabase()
     let query = supabase
       .from('sessions')
-      .select('id, public_code, status, sync_status, price, started_at, completed_at')
+      .select('id, public_code, status, sync_status, price, started_at, completed_at, outputs(type, status)')
       .order('started_at', { ascending: false })
-      .limit(Number(req.query.limit) || 100)
+      .limit(Math.min(Number(req.query.limit) || 100, 500))
 
     if (req.query.status && req.query.status !== 'all') {
       query = query.eq('status', req.query.status as string)
@@ -248,6 +261,31 @@ adminRouter.get('/sessions', async (req, res) => {
     const { data, error } = await query
     if (error) return res.status(500).json({ error: error.message })
     res.json(data || [])
+  } catch (err: any) {
+    res.status(503).json({ error: err.message })
+  }
+})
+
+// file hasil sesi + URL unduh (berlaku 1 jam) untuk dilihat admin; kode QR dibuat di dashboard dari public_code
+adminRouter.get('/sessions/:id/files', async (req, res) => {
+  try {
+    const { data, error } = await getSupabase()
+      .from('outputs')
+      .select('type, s3_key')
+      .eq('session_id', req.params.id)
+      .eq('status', 'done')
+
+    if (error) return res.status(500).json({ error: error.message })
+    if (!isS3Configured()) return res.json([])
+
+    res.json(await Promise.all((data || []).map(async (o: any) => {
+      const ext = o.s3_key.split('.').pop() || 'bin'
+      return {
+        type: o.type,
+        url: await presignGet(o.s3_key, 3600).catch(() => null),
+        download_url: await presignGet(o.s3_key, 3600, `chamera-${o.type.replace(/_h26[45]$/, '')}.${ext}`).catch(() => null)
+      }
+    })))
   } catch (err: any) {
     res.status(503).json({ error: err.message })
   }
@@ -276,13 +314,14 @@ adminRouter.get('/stats', async (req, res) => {
     const monthAgo = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
 
     const sumPrice = async (gte: string) => {
-      const { data } = await supabase
+      const data = await fetchAll(() => supabase
         .from('sessions')
         .select('price')
         .eq('booth_id', boothId!)
         .eq('status', 'completed')
         .gte('started_at', gte)
-      return (data || []).reduce((a: number, r: any) => a + (r.price || 0), 0)
+        .order('started_at').order('id'))
+      return data.reduce((a: number, r: any) => a + (r.price || 0), 0)
     }
 
     const [today, week, month] = await Promise.all([sumPrice(dayAgo), sumPrice(weekAgo), sumPrice(monthAgo)])
@@ -302,9 +341,8 @@ adminRouter.get('/stats', async (req, res) => {
       revenue_week: week,
       revenue_month: month,
       active_frames: activeFrames,
-      print_success_rate: 100,
       booth_online: online,
-      sync_pending: 0,
+      sync_pending: (booth?.health as any)?.outbox_pending || 0,
       last_heartbeat: booth?.last_heartbeat || null,
       app_version: booth?.app_version || null
     })
@@ -318,27 +356,29 @@ adminRouter.get('/revenue', async (req, res) => {
     const supabase = getSupabase()
     const boothId = await getBoothId()
 
-    let query = supabase
-      .from('sessions')
-      .select('price, started_at')
-      .eq('booth_id', boothId!)
-      .eq('status', 'completed')
+    const data = await fetchAll(() => {
+      let q = supabase
+        .from('sessions')
+        .select('price, started_at')
+        .eq('booth_id', boothId!)
+        .eq('status', 'completed')
+        .order('started_at').order('id')
+      if (req.query.from) q = q.gte('started_at', req.query.from as string)
+      if (req.query.to) q = q.lte('started_at', req.query.to as string)
+      return q
+    })
 
-    if (req.query.from) query = query.gte('started_at', req.query.from as string)
-    if (req.query.to) query = query.lte('started_at', req.query.to as string)
-
-    const { data, error } = await query
-    if (error) return res.status(500).json({ error: error.message })
-
-    const perDay = new Map<string, number>()
-    for (const r of data || []) {
-      const day = (r.started_at || '').slice(0, 10)
-      perDay.set(day, (perDay.get(day) || 0) + (r.price || 0))
+    const perDay = new Map<string, { value: number; count: number }>()
+    for (const r of data) {
+      // hari menurut zona waktu booth, bukan UTC (sesi 00:00-07:00 WIB jatuh ke hari sebelumnya bila UTC)
+      const day = new Date(r.started_at).toLocaleDateString('sv-SE', { timeZone: REPORT_TZ })
+      const cur = perDay.get(day) || { value: 0, count: 0 }
+      perDay.set(day, { value: cur.value + (r.price || 0), count: cur.count + 1 })
     }
 
     const periods = Array.from(perDay.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([label, value]) => ({ label, value }))
+      .map(([label, v]) => ({ label, value: v.value, count: v.count }))
 
     res.json({
       periods,

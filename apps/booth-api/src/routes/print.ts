@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { v4 as uuidv4 } from 'uuid'
 import { db } from '../db/index.js'
 import { logger } from '../services/logger.js'
 import { getPrinterSettings, getPrinterHealth, renderPrintPreview } from '../services/printer.js'
@@ -97,13 +98,12 @@ router.post('/:sessionId/print', (req, res) => {
       return res.status(400).json({ error: 'Mode cetak tidak aktif' })
     }
     
-    const { v4: uuidv4 } = require('uuid')
     const jobId = uuidv4()
     
     db.prepare(`
       INSERT INTO print_jobs (id, session_id, status, printer_name, copies, created_at)
       VALUES (?, ?, 'queued', ?, ?, ?)
-    `).run(jobId, sessionId, printer.printer_name || 'default', copies || printer.copies, new Date().toISOString())
+    `).run(jobId, sessionId, printer.printer_name || 'default', Math.min(Math.max(Math.trunc(Number(copies)) || printer.copies, 1), 10), new Date().toISOString())
     
     logger.info({ job_id: jobId, session_id: sessionId }, 'Print job created')
     

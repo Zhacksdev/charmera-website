@@ -9,14 +9,9 @@ const PROTECTED_PREFIXES = [
   '/sessions',
   '/revenue',
   '/frames',
-  '/pricing',
   '/output',
   '/timers',
-  '/camera',
-  '/printer',
-  '/health',
-  '/logs',
-  '/settings',
+  '/device',
 ]
 
 export async function middleware(request: NextRequest) {

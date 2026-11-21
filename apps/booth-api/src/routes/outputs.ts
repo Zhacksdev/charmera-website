@@ -40,7 +40,7 @@ router.get('/:sessionId/result', (req, res) => {
       SELECT status, error_message FROM print_jobs WHERE session_id = ?
     `).get(sessionId)
 
-    const baseUrl = process.env.PUBLIC_BASE_URL || 'https://domain.com'
+    const baseUrl = process.env.PUBLIC_BASE_URL || ''
     const qrUrl = `${baseUrl}/download/${session.public_code}`
 
     const pendingJobs = db.prepare(`

@@ -1,51 +1,14 @@
 import { Router } from 'express'
-import { createClient, SupabaseClient } from '@supabase/supabase-js'
+import crypto from 'crypto'
+import { getSupabase, isSupabaseConfigured } from '../lib/supabase.js'
 import { presignGet, isS3Configured } from '../lib/s3.js'
 import { logger } from '../middlewares/index.js'
 
 const router = Router()
 
-const RATE_LIMIT = 100
-const RATE_WINDOW = 60000
-
-const ipRequests = new Map<string, number[]>()
-
-let supabase: SupabaseClient | null = null
-
-function getSupabase(): SupabaseClient | null {
-  if (!supabase && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    supabase = createClient(
-      process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
-    )
-  }
-  return supabase
-}
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now()
-  const windowStart = now - RATE_WINDOW
-
-  const requests = ipRequests.get(ip) || []
-  const recentRequests = requests.filter(t => t > windowStart)
-
-  if (recentRequests.length >= RATE_LIMIT) {
-    return false
-  }
-
-  recentRequests.push(now)
-  ipRequests.set(ip, recentRequests)
-
-  return true
-}
-
 router.get('/download/:code', async (req, res) => {
   try {
     const ip = req.ip || 'unknown'
-
-    if (!checkRateLimit(ip)) {
-      return res.status(429).json({ error: 'Too many requests' })
-    }
 
     const { code } = req.params
 
@@ -53,11 +16,11 @@ router.get('/download/:code', async (req, res) => {
       return res.status(400).json({ error: 'Invalid code' })
     }
 
-    const db = getSupabase()
-
-    if (!db) {
+    if (!isSupabaseConfigured()) {
       return res.status(503).json({ error: 'Cloud not configured' })
     }
+
+    const db = getSupabase()
 
     const { data: session, error } = await db
       .from('sessions')
@@ -89,7 +52,7 @@ router.get('/download/:code', async (req, res) => {
     await db.from('downloads').insert({
       session_id: session.id,
       output_type: 'access',
-      ip_hash: require('crypto').createHash('sha256').update(ip).digest('hex')
+      ip_hash: crypto.createHash('sha256').update(ip).digest('hex')
     })
 
     logger.info({ code, ip }, 'Download page accessed')

@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { adminFetch } from '../../../lib/supabase'
+import Link from 'next/link'
+import { adminSend } from '../../../lib/supabase'
+import { Badge, Loading, PageHeader } from '../../../components/ui'
 
 interface Stats {
   total_sessions: number
@@ -10,75 +12,57 @@ interface Stats {
   revenue_week: number
   revenue_month: number
   active_frames: number
-  print_success_rate: number
   booth_online: boolean
   sync_pending: number
 }
 
+const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
+
 export default function OverviewPage() {
   const [stats, setStats] = useState<Stats | null>(null)
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    async function fetchStats() {
-      try {
-        const res = await adminFetch('/api/admin/stats')
-        if (res.ok) {
-          const data = await res.json()
-          setStats(data)
-        } else {
-          setError('Failed to load stats')
-        }
-      } catch (err) {
-        setError('Failed to load stats')
-      } finally {
-        setLoading(false)
-      }
-    }
-    
-    fetchStats()
+    const load = () => adminSend<Stats>('/api/admin/stats').then((d) => { setStats(d); setError(null) }).catch(() => setError('Gagal memuat ringkasan'))
+    void load()
+    const t = setInterval(() => { if (!document.hidden) void load() }, 15000)
+    return () => clearInterval(t)
   }, [])
 
-  if (loading) {
-    return <div className="text-char opacity-75">Loading...</div>
-  }
+  if (error && !stats) return <div className="text-cherry">{error}</div>
+  if (!stats) return <Loading />
 
-  if (error) {
-    return <div className="text-cherry">{error}</div>
-  }
-
-  const statCards = [
-    { label: 'Total Sesi', value: stats?.total_sessions || 0 },
-    { label: 'Sesi Selesai', value: stats?.completed_sessions || 0 },
-    { label: 'Pendapatan Hari Ini', value: `Rp ${(stats?.revenue_today || 0).toLocaleString('id-ID')}` },
-    { label: 'Pendapatan Minggu', value: `Rp ${(stats?.revenue_week || 0).toLocaleString('id-ID')}` },
-    { label: 'Pendapatan Bulan', value: `Rp ${(stats?.revenue_month || 0).toLocaleString('id-ID')}` },
-    { label: 'Frame Aktif', value: stats?.active_frames || 0 },
-    { label: 'Print Success Rate', value: `${stats?.print_success_rate || 0}%` },
-    { label: 'Booth Status', value: stats?.booth_online ? 'Online' : 'Offline' },
+  const cards = [
+    { label: '24 jam terakhir', value: rp(stats.revenue_today), tone: 'text-cherry' },
+    { label: '7 hari terakhir', value: rp(stats.revenue_week), tone: 'text-cherry' },
+    { label: '30 hari terakhir', value: rp(stats.revenue_month), tone: 'text-cherry' },
+    { label: 'Sesi selesai', value: `${stats.completed_sessions} / ${stats.total_sessions}`, tone: '' },
+    { label: 'Frame aktif', value: String(stats.active_frames), tone: '' },
   ]
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-6">Overview</h1>
-      
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((card) => (
-          <div key={card.label} className="card">
-            <div className="text-sm text-char opacity-75">{card.label}</div>
-            <div className="text-2xl font-bold mt-1">{card.value}</div>
+      <PageHeader title="Ringkasan" hint="Kondisi booth dan pendapatan sekilas. Diperbarui otomatis." />
+
+      <Link href="/device" className="card mb-4 flex items-center justify-between hover:bg-cream/50">
+        <div className="flex items-center gap-3">
+          <span className={`h-3 w-3 rounded-full ${stats.booth_online ? 'bg-emerald-500' : 'bg-cherry'}`} />
+          <div>
+            <div className="font-bold">Booth {stats.booth_online ? 'online' : 'offline'}</div>
+            <div className="text-xs text-char/60">{stats.booth_online ? 'Terhubung ke cloud' : 'Tidak ada sinyal dari booth dalam 5 menit terakhir'}</div>
+          </div>
+        </div>
+        {stats.sync_pending > 0 && <Badge tone="warn">{stats.sync_pending} item menunggu sinkron</Badge>}
+      </Link>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        {cards.map((c) => (
+          <div key={c.label} className="card">
+            <div className="text-xs text-char/60">{c.label}</div>
+            <div className={`mt-1 text-xl font-extrabold ${c.tone}`}>{c.value}</div>
           </div>
         ))}
       </div>
-      
-      {stats?.sync_pending !== undefined && stats.sync_pending > 0 && (
-        <div className="mt-6 card bg-butter">
-          <div className="text-char font-semibold">
-            ⚠️ {stats.sync_pending} item menunggu sinkronisasi
-          </div>
-        </div>
-      )}
     </div>
   )
 }

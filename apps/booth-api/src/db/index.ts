@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { join } from 'path'
-import { existsSync, mkdirSync, readdirSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'fs'
 
 const DATA_DIR = process.env.DATA_DIR || join(process.cwd(), 'data')
 
@@ -41,9 +41,11 @@ export function runMigrations(): void {
     const migrationPath = join(migrationsDir, file)
     
     try {
-      const migration = require('fs').readFileSync(migrationPath, 'utf-8')
-      db.exec(migration)
-      db.prepare('INSERT INTO migrations (name) VALUES (?)').run(file)
+      const migration = readFileSync(migrationPath, 'utf-8')
+      db.transaction(() => {
+        db.exec(migration)
+        db.prepare('INSERT INTO migrations (name) VALUES (?)').run(file)
+      })()
       console.log(`Applied migration: ${file}`)
     } catch (err) {
       console.error(`Failed to apply migration ${file}:`, err)

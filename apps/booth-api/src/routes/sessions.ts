@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { unlinkSync } from 'fs'
 import { v4 as uuidv4 } from 'uuid'
 import { nanoid } from 'nanoid'
 import { db } from '../db/index.js'
@@ -140,6 +141,13 @@ router.post('/:id/reset', (req, res) => {
       WHERE id = ?
     `).run(now, id)
     
+    // hapus file dulu: setelah baris DB hilang, path-nya tidak diketahui lagi dan file jadi yatim
+    for (const table of ['photos', 'clips', 'outputs']) {
+      for (const row of db.prepare(`SELECT path FROM ${table} WHERE session_id = ?`).all(id) as Array<{ path: string }>) {
+        try { unlinkSync(row.path) } catch { /* sudah tidak ada */ }
+      }
+    }
+
     db.prepare(`DELETE FROM photos WHERE session_id = ?`).run(id)
     db.prepare(`DELETE FROM clips WHERE session_id = ?`).run(id)
     db.prepare(`DELETE FROM outputs WHERE session_id = ?`).run(id)

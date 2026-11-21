@@ -28,7 +28,6 @@ export interface Config {
     action: number
     preview: number
     qr: number
-    closing: number
     countdown: number
     max_retake: number
     reminder_sec: number
@@ -95,8 +94,7 @@ export async function pullConfig(): Promise<{ config: Config | null; frames: Fra
         frame: 60,
         action: 420,
         preview: 120,
-        qr: 15,
-        closing: 5,
+        qr: 10,
         countdown: 5,
         max_retake: 3,
         reminder_sec: 15
@@ -131,7 +129,8 @@ export async function pullConfig(): Promise<{ config: Config | null; frames: Fra
       const localPath = join(framesDir(), `${f.id}.png`)
       let keyed_path: string | undefined = existsSync(localPath) ? localPath : undefined
 
-      if (f.keyed_url) {
+      // gambar frame tidak pernah berubah untuk id yang sama; jangan timpa file yang sedang dibaca render
+      if (f.keyed_url && !keyed_path) {
         try {
           const imgRes = await fetch(f.keyed_url, { signal: AbortSignal.timeout(30000) })
           if (imgRes.ok) {

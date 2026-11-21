@@ -140,7 +140,9 @@ async function processOutboxItem(item: OutboxItem) {
     const attempts = item.attempts + 1
     const nextTryAt = new Date(Date.now() + calculateBackoff(attempts)).toISOString()
     
-    if (attempts >= MAX_RETRIES) {
+    // jaringan putus / cloud 5xx: coba terus (backoff maks 60 dtk), jangan menyerah; hanya error lain yang dibatasi
+    const transient = err?.name === 'TypeError' || err?.name === 'TimeoutError' || err?.name === 'AbortError' || /: 5\d\d$/.test(err?.message || '')
+    if (attempts >= MAX_RETRIES && !transient) {
       db.prepare(`
         UPDATE outbox SET status = 'failed', attempts = ?, next_try_at = ? WHERE id = ?
       `).run(attempts, nextTryAt, item.id)

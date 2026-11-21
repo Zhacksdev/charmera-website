@@ -1,123 +1,76 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { adminFetch, adminSend, errorMessage } from '../../../lib/supabase'
+import { errorMessage } from '../../../lib/supabase'
+import { Field, Loading, PageHeader, useNotice, useSettings } from '../../../components/ui'
 
 export default function OutputPage() {
-  const [outputMode, setOutputMode] = useState<'photo_only' | 'full'>('full')
-  const [gifDuration, setGifDuration] = useState(800)
+  const { data, loading, save } = useSettings()
+  const [notice, setNotice] = useNotice()
+  const [saving, setSaving] = useState(false)
+  const [mode, setMode] = useState<'photo_only' | 'full'>('full')
+  const [gifMs, setGifMs] = useState(800)
   const [clipSec, setClipSec] = useState(5)
   const [codec, setCodec] = useState<'h265' | 'h264'>('h265')
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    async function fetchOutput() {
-      try {
-        const res = await adminFetch('/api/admin/settings')
-        if (res.ok) {
-          const data = await res.json()
-          if (data.output_mode) setOutputMode(data.output_mode)
-          if (data.gif_config?.frame_duration_ms) setGifDuration(data.gif_config.frame_duration_ms)
-          if (data.live_config?.clip_sec) setClipSec(data.live_config.clip_sec)
-          if (data.live_config?.codec) setCodec(data.live_config.codec)
-        }
-      } catch (err) {
-        console.error('Failed to fetch output settings:', err)
-      } finally {
-        setLoading(false)
-      }
-    }
-    
-    fetchOutput()
-  }, [])
+    if (!data) return
+    setMode(data.output_mode || 'full')
+    setGifMs(data.gif_config?.frame_duration_ms || 800)
+    setClipSec(data.live_config?.clip_sec || 5)
+    setCodec(data.live_config?.codec || 'h265')
+  }, [data])
 
-  const handleSave = async () => {
+  const onSave = async () => {
     setSaving(true)
     try {
-      await adminSend('/api/admin/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          output_mode: outputMode,
-          gif_config: { frame_duration_ms: gifDuration },
-          live_config: { clip_sec: clipSec, codec }
-        })
+      // digabung dengan nilai lama supaya max_width GIF dan preview_h264 tidak hilang
+      await save({
+        output_mode: mode,
+        gif_config: { ...data?.gif_config, frame_duration_ms: gifMs },
+        live_config: { ...data?.live_config, clip_sec: clipSec, codec },
       })
-      alert('Output settings saved')
+      setNotice(true, 'Output disimpan. Berlaku di booth dalam ±1 menit.')
     } catch (err) {
-      console.error('Failed to save:', err)
-      alert(`Gagal menyimpan: ${errorMessage(err, 'unknown')}`)
+      setNotice(false, `Gagal menyimpan: ${errorMessage(err, 'unknown')}`)
     } finally {
       setSaving(false)
     }
   }
 
-  if (loading) {
-    return <div className="text-char opacity-75">Loading...</div>
-  }
+  if (loading) return <Loading />
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-6">Output</h1>
-      
-      <div className="card max-w-md">
-        <div className="mb-4">
-          <label className="block text-sm font-semibold mb-1">Mode Output</label>
-          <select
-            value={outputMode}
-            onChange={(e) => setOutputMode(e.target.value as any)}
-            className="w-full px-3 py-2 border border-line rounded-lg"
-          >
-            <option value="photo_only">Strip saja</option>
-            <option value="full">Strip + GIF + Live Photo</option>
+      <PageHeader title="Output" hint="File apa saja yang tamu dapat setelah berfoto." />
+
+      <div className="card max-w-xl">
+        <Field label="Jenis hasil" hint="Mode lengkap membuat proses lebih lama karena GIF dan Live Photo dirender di laptop booth.">
+          <select className="input" value={mode} onChange={(e) => setMode(e.target.value as 'photo_only' | 'full')}>
+            <option value="photo_only">Foto strip saja (paling cepat)</option>
+            <option value="full">Foto strip + GIF + Live Photo</option>
           </select>
-        </div>
-        
-        <div className="mb-4">
-          <label className="block text-sm font-semibold mb-1">
-            Durasi GIF per frame (ms)
-          </label>
-          <input
-            type="number"
-            value={gifDuration}
-            onChange={(e) => setGifDuration(parseInt(e.target.value))}
-            className="w-full px-3 py-2 border border-line rounded-lg"
-          />
-        </div>
-        
-        <div className="mb-4">
-          <label className="block text-sm font-semibold mb-1">
-            Durasi Klip Live Photo (detik)
-          </label>
-          <input
-            type="number"
-            min={3}
-            max={10}
-            value={clipSec}
-            onChange={(e) => setClipSec(parseInt(e.target.value))}
-            className="w-full px-3 py-2 border border-line rounded-lg"
-          />
-        </div>
-        
-        <div className="mb-4">
-          <label className="block text-sm font-semibold mb-1">Codec Live Photo</label>
-          <select
-            value={codec}
-            onChange={(e) => setCodec(e.target.value as any)}
-            className="w-full px-3 py-2 border border-line rounded-lg"
-          >
-            <option value="h265">H.265 (lebih kecil, butuh preview H.264)</option>
-            <option value="h264">H.264 saja (lebih kompatibel)</option>
-          </select>
-        </div>
-        
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="bg-cherry text-cream px-6 py-3 rounded-lg font-semibold disabled:opacity-50"
-        >
-          {saving ? 'Saving...' : 'Simpan'}
-        </button>
+        </Field>
+
+        {mode === 'full' && (
+          <>
+            <Field label="Kecepatan GIF (ms per foto)" hint="Makin kecil makin cepat berganti. 800 = hampir 1 detik per foto.">
+              <input type="number" min={100} step={100} className="input" value={gifMs} onChange={(e) => setGifMs(parseInt(e.target.value) || 800)} />
+            </Field>
+            <Field label="Durasi klip Live Photo (detik)" hint="3 sampai 10 detik.">
+              <input type="number" min={3} max={10} className="input" value={clipSec} onChange={(e) => setClipSec(Math.min(10, Math.max(3, parseInt(e.target.value) || 5)))} />
+            </Field>
+            <Field label="Format video Live Photo">
+              <select className="input" value={codec} onChange={(e) => setCodec(e.target.value as 'h265' | 'h264')}>
+                <option value="h265">H.265: file lebih kecil (preview tetap H.264)</option>
+                <option value="h264">H.264: paling kompatibel di semua HP</option>
+              </select>
+            </Field>
+          </>
+        )}
+
+        <button onClick={onSave} disabled={saving} className="btn">{saving ? 'Menyimpan...' : 'Simpan'}</button>
+        {notice}
       </div>
     </div>
   )

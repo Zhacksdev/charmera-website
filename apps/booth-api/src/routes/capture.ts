@@ -5,7 +5,7 @@ import { db } from '../db/index.js'
 import { logger } from '../services/logger.js'
 import { invalidateRenders } from '../services/session-flow.js'
 import { join } from 'path'
-import { writeFile, mkdir } from 'fs/promises'
+import { writeFile, mkdir, unlink } from 'fs/promises'
 import { existsSync } from 'fs'
 
 const DATA_DIR = process.env.DATA_DIR || join(process.cwd(), 'data')
@@ -54,10 +54,11 @@ router.post('/:sessionId/photos', upload.fields([{ name: 'photo', maxCount: 1 },
     await writeFile(photoPath, photoFile.buffer)
     
     const existingPhoto = db.prepare(`
-      SELECT id FROM photos WHERE session_id = ? AND slot_index = ?
-    `).get(sessionId, slotIndex)
+      SELECT id, path FROM photos WHERE session_id = ? AND slot_index = ?
+    `).get(sessionId, slotIndex) as { id: string; path: string } | undefined
     
     if (existingPhoto) {
+      unlink(existingPhoto.path).catch(() => {})
       db.prepare(`
         UPDATE photos 
         SET path = ?, retake_count = retake_count + 1, created_at = ?
@@ -67,7 +68,7 @@ router.post('/:sessionId/photos', upload.fields([{ name: 'photo', maxCount: 1 },
       db.prepare(`
         INSERT INTO photos (id, session_id, slot_index, path, width, height, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(photoId, sessionId, slotIndex, photoPath, photoFile.buffer.length > 0 ? 1920 : 1920, 1080, new Date().toISOString())
+      `).run(photoId, sessionId, slotIndex, photoPath, 1920, 1080, new Date().toISOString())
     }
     
     let clipPath: string | null = null
@@ -85,10 +86,11 @@ router.post('/:sessionId/photos', upload.fields([{ name: 'photo', maxCount: 1 },
       const flipped = req.body.flip === '1' ? 1 : 0
 
       const existingClip = db.prepare(`
-        SELECT id FROM clips WHERE session_id = ? AND slot_index = ?
-      `).get(sessionId, slotIndex)
+        SELECT id, path FROM clips WHERE session_id = ? AND slot_index = ?
+      `).get(sessionId, slotIndex) as { id: string; path: string } | undefined
 
       if (existingClip) {
+        unlink(existingClip.path).catch(() => {})
         db.prepare(`
           UPDATE clips SET path = ?, flipped = ? WHERE session_id = ? AND slot_index = ?
         `).run(clipPath, flipped, sessionId, slotIndex)

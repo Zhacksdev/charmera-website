@@ -9,19 +9,22 @@ const MIN_DISK_GB = 5
 
 // Hanya sesi yang benar-benar selesai: status akhir, tidak ada render aktif, dan tidak ada item outbox
 // yang belum terkirim. sync_status bisa 'synced' saat strip terunggah sementara GIF/Live masih dirender.
+// Mode offline (tanpa DEVICE_API_URL) tidak pernah sync; sesi abandoned tidak pernah masuk outbox.
+// Keduanya tetap harus dibersihkan, kalau tidak disk penuh.
 const FINISHED_SESSION = `
-  s.sync_status = 'synced'
-  AND s.completed_at IS NOT NULL
+  s.completed_at IS NOT NULL
   AND s.status IN ('completed', 'failed', 'abandoned')
   AND NOT EXISTS (
     SELECT 1 FROM render_jobs r WHERE r.session_id = s.id AND r.status IN ('pending', 'rendering')
   )
+  ${process.env.DEVICE_API_URL ? `
+  AND (s.sync_status = 'synced' OR s.status = 'abandoned')
   AND NOT EXISTS (
     SELECT 1 FROM outbox o
     WHERE o.status != 'synced'
       AND ((o.entity = 'session' AND o.entity_id = s.id)
         OR (o.entity = 'output' AND json_extract(o.payload, '$.session_id') = s.id))
-  )
+  )` : ''}
 `
 
 export async function cleanupLocalFiles() {
