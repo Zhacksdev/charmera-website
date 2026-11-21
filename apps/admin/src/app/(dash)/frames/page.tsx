@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { adminFetch, adminSend, errorMessage } from '../../../lib/supabase'
 import { applyCategory, frameCategory, shotCount, CATEGORY_HINT, CATEGORY_LABEL, type FrameCategory, type LayoutSlot } from '../../../lib/slot-numbering'
 import { TextAreaEditor, type TextArea } from '../../../components/TextAreaEditor'
+import { Loading, PageHeader, useNotice } from '../../../components/ui'
 
 interface Frame {
   id: string
@@ -27,6 +28,39 @@ export default function FramesPage() {
   const [uploadCategory, setUploadCategory] = useState<FrameCategory>('cut')
   const [editingText, setEditingText] = useState<Frame | null>(null)
   const [savingText, setSavingText] = useState(false)
+  const [notice, setNotice] = useNotice()
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [draftName, setDraftName] = useState('')
+
+  const handleRename = async (frame: Frame) => {
+    const name = draftName.trim()
+    setRenamingId(null)
+    if (!name || name === frame.name) return
+    try {
+      await adminSend(`/api/admin/frames/${frame.id}`, { method: 'PATCH', body: JSON.stringify({ name }) })
+      setFrames((cur) => cur.map((f) => (f.id === frame.id ? { ...f, name } : f)))
+      setNotice(true, 'Nama frame diubah')
+    } catch (err) {
+      setNotice(false, `Gagal mengubah nama: ${errorMessage(err, 'unknown')}`)
+    }
+  }
+
+  // tampil di kiosk mengikuti urutan ini; disimpan sekaligus supaya tidak ada urutan ganda
+  const handleMove = async (index: number, dir: -1 | 1) => {
+    const j = index + dir
+    if (j < 0 || j >= frames.length) return
+    const before = frames
+    const next = [...frames]
+    ;[next[index], next[j]] = [next[j], next[index]]
+    setFrames(next)
+    try {
+      await adminSend('/api/admin/frames/order', { method: 'PUT', body: JSON.stringify({ ids: next.map((f) => f.id) }) })
+      setNotice(true, 'Urutan disimpan. Berlaku di kiosk dalam ±1 menit.')
+    } catch (err) {
+      setFrames(before)
+      setNotice(false, `Gagal menyimpan urutan: ${errorMessage(err, 'unknown')}`)
+    }
+  }
 
   const handleSaveTextArea = async (frame: Frame, layout: { slots: LayoutSlot[]; text_area?: TextArea }) => {
     setSavingText(true)
@@ -53,8 +87,8 @@ export default function FramesPage() {
     try {
       const res = await adminFetch('/api/admin/frames')
       if (res.ok) {
-        const data = await res.json()
-        setFrames(data)
+        const data: Frame[] = await res.json()
+        setFrames(data.sort((a, b) => a.sort_order - b.sort_order))
       }
     } catch (err) {
       console.error('Failed to fetch frames:', err)
@@ -97,7 +131,7 @@ export default function FramesPage() {
           canvas_h: analysis.canvas?.h,
           // kategori dipilih admin sebelum upload: cut = 1 2 3 · 1 2 3, non-cut = foto berbeda tiap slot
           layout: applyCategory(analysis.layout, uploadCategory),
-          sort_order: frames.length,
+          sort_order: Math.max(-1, ...frames.map((f) => f.sort_order)) + 1,
           image_base64: analysis.keyed_preview
         })
       })
@@ -158,14 +192,11 @@ export default function FramesPage() {
     }
   }
 
-  if (loading) {
-    return <div className="text-char opacity-75">Loading...</div>
-  }
+  if (loading) return <Loading />
 
   return (
     <div>
-      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
-        <h1 className="text-2xl font-bold">Frame</h1>
+      <PageHeader title="Frame" hint="Atur urutan tampil di kiosk, ganti nama, dan lihat hasil frame yang diupload. Kotak-kotak = bagian transparan tempat foto muncul.">
         <div className="flex flex-wrap items-center gap-3">
           {/* kategori dipilih sebelum memilih file — menentukan urutan foto di slot */}
           <div role="radiogroup" aria-label="Jenis frame" className="flex items-center gap-1 rounded-lg bg-line p-1 text-sm">
@@ -195,15 +226,52 @@ export default function FramesPage() {
             />
           </label>
         </div>
-      </div>
-      <p className="mb-4 -mt-3 text-sm text-char opacity-75">{CATEGORY_HINT[uploadCategory]}.</p>
-      
+      </PageHeader>
+      <p className="mb-4 text-sm text-char opacity-75">Upload berikutnya: {CATEGORY_HINT[uploadCategory]}.</p>
+      {notice}
+      <div className="mb-4" />
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {frames.map((frame) => (
+        {frames.map((frame, index) => (
           <div key={frame.id} className="card">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="rounded-full bg-cherry px-3 py-1 text-xs font-bold text-cream">Urutan {index + 1}</span>
+              <div className="flex gap-1">
+                <button onClick={() => handleMove(index, -1)} disabled={index === 0} aria-label={`Naikkan urutan ${frame.name}`} className="btn btn-ghost btn-sm" style={{ minHeight: 0 }}>↑ Naik</button>
+                <button onClick={() => handleMove(index, 1)} disabled={index === frames.length - 1} aria-label={`Turunkan urutan ${frame.name}`} className="btn btn-ghost btn-sm" style={{ minHeight: 0 }}>↓ Turun</button>
+              </div>
+            </div>
+
+            <div
+              className="mb-3 overflow-hidden rounded-lg border border-line"
+              style={{ backgroundImage: 'repeating-conic-gradient(#FFF4E3 0% 25%, #E9D9C0 0% 50%)', backgroundSize: '16px 16px' }}
+            >
+              {frame.image_url ? (
+                <img src={frame.image_url} alt={`Frame ${frame.name}`} loading="lazy" className="mx-auto max-h-72 w-auto object-contain" />
+              ) : (
+                <div className="py-10 text-center text-xs text-char/60">Gambar belum tersedia (storage belum dikonfigurasi)</div>
+              )}
+            </div>
+
             <div className="flex justify-between items-start mb-3">
-              <div>
-                <h3 className="font-bold">{frame.name}</h3>
+              <div className="min-w-0 flex-1 pr-2">
+                {renamingId === frame.id ? (
+                  <input
+                    autoFocus
+                    className="input mb-1 py-1"
+                    value={draftName}
+                    maxLength={60}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onBlur={() => handleRename(frame)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                    aria-label="Nama frame"
+                  />
+                ) : (
+                  <h3 className="truncate font-bold">
+                    {frame.name}{' '}
+                    <button onClick={() => { setRenamingId(frame.id); setDraftName(frame.name) }} className="text-xs font-semibold text-cherry underline" style={{ minHeight: 0 }}>Ubah nama</button>
+                  </h3>
+                )}
                 <p className="text-sm text-char opacity-75">
                   {CATEGORY_LABEL[frameCategory(frame.layout)]} · {frame.slot_count || '?'} slot · {frame.layout?.slots?.length ? shotCount(frame.layout.slots) : '?'} foto
                 </p>
