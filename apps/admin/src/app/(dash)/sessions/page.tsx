@@ -42,10 +42,13 @@ const FILE_GROUPS = [
   { label: 'Strip', types: ['strip'] },
   { label: 'GIF', types: ['gif'] },
   { label: 'Live', types: ['live_h264', 'live_h265'] },
+  // foto satuan photo_1..N — photo_1 ada = foto satuan sudah terkirim
+  { label: 'Foto', types: ['photo_1'] },
 ]
 const FILE_LABEL: Record<string, string> = {
   strip: 'Foto Strip', gif: 'GIF', live_h264: 'Live Photo (H.264)', live_h265: 'Live Photo (H.265)',
 }
+const fileLabel = (type: string) => FILE_LABEL[type] || (type.startsWith('photo_') ? `Foto ${type.slice(6)}` : type)
 
 export default function SessionsPage() {
   const [sessions, setSessions] = useState<Session[]>([])
@@ -213,8 +216,8 @@ function SessionDetail({ session }: { session: Session }) {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {files.map((f) => (
               <div key={f.type} className="rounded-xl border border-line bg-white p-3">
-                <div className="mb-2 text-xs font-bold">{FILE_LABEL[f.type] || f.type}</div>
-                {f.url && (f.type === 'strip' || f.type === 'gif') && <img src={f.url} alt={FILE_LABEL[f.type]} className="mb-2 max-h-56 w-full rounded-lg object-contain" />}
+                <div className="mb-2 text-xs font-bold">{fileLabel(f.type)}</div>
+                {f.url && (f.type === 'strip' || f.type === 'gif' || f.type.startsWith('photo_')) && <img src={f.url} alt={fileLabel(f.type)} className="mb-2 max-h-56 w-full rounded-lg object-contain" />}
                 {f.url && f.type === 'live_h264' && <video src={f.url} controls loop muted playsInline className="mb-2 max-h-56 w-full rounded-lg" />}
                 {f.download_url && <a href={f.download_url} className="btn btn-ghost btn-sm w-full">Unduh</a>}
               </div>

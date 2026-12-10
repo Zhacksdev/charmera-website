@@ -178,8 +178,9 @@ async function syncItem(item: OutboxItem): Promise<void> {
       
     case 'output': {
       const { session_id, type, path } = item.payload
-      const contentType = type === 'strip' ? 'image/jpeg' : type === 'gif' ? 'image/gif' : 'video/mp4'
-      const filename = type === 'strip' ? 'strip.jpg' : type === 'gif' ? 'anim.gif' : `${type}.mp4`
+      const isJpeg = type === 'strip' || type.startsWith('photo_')
+      const contentType = isJpeg ? 'image/jpeg' : type === 'gif' ? 'image/gif' : 'video/mp4'
+      const filename = type === 'strip' ? 'strip.jpg' : isJpeg ? `${type}.jpg` : type === 'gif' ? 'anim.gif' : `${type}.mp4`
       const s3Key = `sessions/${session_id}/out/${filename}`
 
       await stat(path)
@@ -252,5 +253,5 @@ export function queueOutput(sessionId: string, type: string, path: string) {
     session_id: sessionId,
     type,
     path
-  }, type === 'strip' ? 9 : type === 'gif' ? 7 : 5)
+  }, type === 'strip' ? 9 : type === 'gif' ? 7 : type.startsWith('photo_') ? 6 : 5)
 }

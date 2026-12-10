@@ -98,7 +98,8 @@ function ensureRenderJobs(sessionId: string): string[] {
 
   const renderJobs = ['strip']
   if (getConfig()?.output_mode === 'full') {
-    renderJobs.push('gif', 'live_h264', 'live_h265')
+    // photos = foto satuan resolusi penuh, hanya untuk halaman download
+    renderJobs.push('photos', 'gif', 'live_h264', 'live_h265')
   }
 
   const now = new Date().toISOString()

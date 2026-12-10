@@ -15,6 +15,7 @@ const BOOTH_API = process.env.NEXT_PUBLIC_BOOTH_API_URL || ''
 // jeda sebelum foto pertama (countdown langsung mulai setelah kamera siap) dan antar-foto (ganti gaya)
 const FIRST_SHOT_DELAY_MS = 800
 const NEXT_SHOT_DELAY_MS = 1500
+const DEFAULT_CAMERA = { width: 1920, height: 1080 }
 
 export default function ActionPage() {
   return <Suspense fallback={<main className="kiosk-page items-center justify-center text-cream">Menyiapkan kamera...</main>}><ActionContent /></Suspense>
@@ -28,9 +29,10 @@ function ActionContent() {
   const { photos, setPhoto, setSession, customText, setCustomText } = useKioskStore()
   const selectedFrame = useSessionFrame(sessionId)
 
+  const [cameraRes, setCameraRes] = useState<{ width: number; height: number } | null>(null)
   const { videoRef, isReady, error: cameraError, startCamera, stopCamera, capturePhoto } = useCamera({
-    width: 1920,
-    height: 1080,
+    width: cameraRes?.width ?? DEFAULT_CAMERA.width,
+    height: cameraRes?.height ?? DEFAULT_CAMERA.height,
     // non-mirror di mana pun: yang dilihat tamu = hasil foto/GIF/Live
     mirror: false
   })
@@ -76,19 +78,26 @@ function ActionContent() {
   const activeSlot = slots.find((slot) => slot.n === activeSlotNumber)
   const cameraAspect = activeSlot && activeSlot.h > 0 ? activeSlot.w / activeSlot.h : 4 / 3
 
+  // kamera dibuka setelah resolusi dari admin diketahui (sekali), agar tidak restart di tengah sesi
   useEffect(() => {
+    if (!cameraRes) return
     startCamera()
     return () => stopCamera()
-  }, [startCamera, stopCamera])
+  }, [cameraRes, startCamera, stopCamera])
 
   useEffect(() => {
-    fetch(`${BOOTH_API}/api/status`)
+    // batas waktu: status lambat (cek printer) tidak boleh menahan kamera terlalu lama
+    fetch(`${BOOTH_API}/api/status`, { signal: AbortSignal.timeout(2500) })
       .then(async (res) => {
         if (!res.ok) return
         const data = await res.json()
         if (data.output_mode === 'full') setOutputMode('full')
+        if (data.camera?.width > 0 && data.camera?.height > 0) {
+          setCameraRes({ width: data.camera.width, height: data.camera.height })
+        }
       })
       .catch((err) => console.error('Failed to load output mode:', err))
+      .finally(() => setCameraRes((current) => current ?? DEFAULT_CAMERA))
   }, [])
 
   const { remainingSec } = useStageTimer({

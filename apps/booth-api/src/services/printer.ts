@@ -1,7 +1,7 @@
 ﻿import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { join, basename } from 'path'
-import { mkdir, writeFile, unlink } from 'fs/promises'
+import { mkdir, writeFile, unlink, readFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import sharp from 'sharp'
 import { PDFDocument } from 'pdf-lib'
@@ -259,11 +259,15 @@ const MM_PER_INCH = 25.4
 /** Foto siap cetak (landscape diputar ke portrait) + ukuran pikselnya */
 async function printableImage(imagePath: string): Promise<{ data: Buffer; width: number; height: number }> {
   const meta = await sharp(imagePath).metadata()
-  let pipeline = sharp(imagePath)
-  if ((meta.width || 0) > (meta.height || 0)) {
-    pipeline = pipeline.rotate(90)
+  const landscape = (meta.width || 0) > (meta.height || 0)
+  // portrait: pakai file strip apa adanya — encode ulang JPEG menurunkan kualitas cetak
+  if (!landscape && meta.format === 'jpeg') {
+    return { data: await readFile(imagePath), width: meta.width || 0, height: meta.height || 0 }
   }
-  const { data, info } = await pipeline.jpeg({ quality: 95 }).toBuffer({ resolveWithObject: true })
+  const { data, info } = await sharp(imagePath)
+    .rotate(landscape ? 90 : 0)
+    .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
+    .toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
 }
 

@@ -102,6 +102,10 @@ export default function DownloadPage() {
   const gif = byType('gif')
   const livePreview = byType('live_h264') || byType('live_h265')
   const liveDownload = byType('live_h265') || byType('live_h264')
+  // foto satuan photo_1..N, resolusi penuh kamera
+  const singles = files
+    .filter((file) => file.type.startsWith('photo_') && file.url)
+    .sort((a, b) => Number(a.type.slice(6)) - Number(b.type.slice(6)))
 
   return (
     <main className="flex flex-col items-center min-h-screen px-5 py-10">
@@ -146,6 +150,21 @@ export default function DownloadPage() {
               <OutputCard title="Live Photo" downloadUrl={liveDownload.download_url || liveDownload.url!}>
                 <video src={livePreview.url!} autoPlay muted loop playsInline className="w-full rounded-lg" />
               </OutputCard>
+            )}
+            {singles.length > 0 && (
+              <div className="card">
+                <div className="text-xl font-extrabold text-cherry mb-3">Foto Satuan</div>
+                <div className="grid grid-cols-2 gap-3">
+                  {singles.map((photo) => (
+                    <div key={photo.type}>
+                      <img src={photo.url!} alt={`Foto ${photo.type.slice(6)}`} loading="lazy" className="w-full rounded-lg mb-2" />
+                      <a href={photo.download_url || photo.url!} download className="btn-primary w-full block text-center text-sm">
+                        Download
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {!complete && (

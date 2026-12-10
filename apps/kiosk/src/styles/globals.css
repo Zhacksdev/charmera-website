@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* font teks custom tamu — file yang sama dipakai booth-api saat merender strip & Live */
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/Nunito-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   --cherry: #D62839;
   --cream: #FFF4E3;

@@ -132,4 +132,26 @@ describe('createKeyedImage', () => {
     expect(data[0]).toBe(255)
     expect(data[3]).toBe(255)
   })
+
+  it('keys anti-aliased slot edges softly without green fringe, keeps thin dark outline', async () => {
+    // frame merah, slot hijau bundar (tepi anti-alias) dengan garis tepi hitam 1.5px
+    const svg = `<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg">
+      <rect width="200" height="200" fill="#C8102E"/>
+      <circle cx="70" cy="100" r="50" fill="#00FF00"/>
+      <circle cx="150" cy="100" r="35" fill="#00FF00" stroke="#111111" stroke-width="1.5"/>
+    </svg>`
+    const keyed = await createKeyedImage(await sharp(Buffer.from(svg)).png().toBuffer())
+    const { data } = await sharp(keyed).raw().toBuffer({ resolveWithObject: true })
+
+    let partial = 0
+    let darkOutline = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]]
+      if (a > 0) expect(g - Math.max(r, b)).toBeLessThanOrEqual(10) // tidak ada sisa hijau
+      if (a > 0 && a < 255) partial++
+      if (a > 128 && r < 60 && g < 60 && b < 60) darkOutline++
+    }
+    expect(partial).toBeGreaterThan(50) // tepi halus, bukan 0/255 saja
+    expect(darkOutline).toBeGreaterThan(100) // garis tepi tipis tidak hilang
+  })
 })

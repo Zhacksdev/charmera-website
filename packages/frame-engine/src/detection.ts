@@ -186,51 +186,106 @@ export async function detectSlots(
   }
 }
 
+// lebar pita tepi anti-alias di sekitar slot hijau (px)
+const EDGE_RADIUS = 2
+// jarak warna minimum frame↔hijau agar alpha tepi bisa dihitung
+const MIN_KEY_DISTANCE = 60
+// toleransi noise/kompresi saat memeriksa piksel tepi = campuran hijau + warna frame
+const MAX_MIX_RESIDUAL = 40
+
 export async function createKeyedImage(
   sourceBuffer: Buffer,
   tolerance: number = GREEN_SCREEN_TOLERANCE,
   despill: boolean = true
 ): Promise<Buffer> {
-  const image = sharp(sourceBuffer)
-  const { data, info } = await image
-    .clone()
+  const { data, info } = await sharp(sourceBuffer)
+    .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
-  
-  const { width, height, channels } = info
-  const output = Buffer.alloc(width * height * 4)
-  
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * channels
-      const outIdx = (y * width + x) * 4
-      
-      const r = data[idx]
-      const g = data[idx + 1]
-      const b = data[idx + 2]
-      
-      if (isGreenPixel(r, g, b, tolerance)) {
-        output[outIdx] = 0
-        output[outIdx + 1] = 0
-        output[outIdx + 2] = 0
-        output[outIdx + 3] = 0
-      } else {
-        if (despill && g > 200 && r < 150 && b < 150) {
-          const edgeStrength = (g - Math.max(r, b)) / 255
-          const suppression = edgeStrength * 0.5
-          output[outIdx] = Math.min(255, r + (r * suppression))
-          output[outIdx + 1] = Math.max(0, g - (g * suppression * 0.3))
-          output[outIdx + 2] = Math.min(255, b + (b * suppression))
-        } else {
-          output[outIdx] = r
-          output[outIdx + 1] = g
-          output[outIdx + 2] = b
-        }
-        output[outIdx + 3] = 255
+
+  const { width, height } = info
+  const n = width * height
+  const output = Buffer.alloc(n * 4)
+
+  // 0 = frame, 1 = hijau penuh (transparan), 2 = tepi anti-alias (campuran hijau + warna frame)
+  const kind = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    if (isGreenPixel(data[i * 3], data[i * 3 + 1], data[i * 3 + 2], tolerance)) kind[i] = 1
+  }
+
+  // tetangga terurut dari yang terdekat — dipakai mencari piksel hijau / piksel frame terdekat
+  const R = EDGE_RADIUS + 2
+  const offsets: Array<[number, number]> = []
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (dx || dy) offsets.push([dx, dy])
+  offsets.sort((a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2))
+  const nearest = (x: number, y: number, radius: number, match: (j: number) => boolean): number => {
+    for (const [dx, dy] of offsets) {
+      if (Math.abs(dx) > radius || Math.abs(dy) > radius) continue
+      const nx = x + dx
+      const ny = y + dy
+      if (nx >= 0 && ny >= 0 && nx < width && ny < height && match(ny * width + nx)) return ny * width + nx
+    }
+    return -1
+  }
+
+  if (despill) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x
+        if (kind[i] === 0 && nearest(x, y, EDGE_RADIUS, (j) => kind[j] === 1) >= 0) kind[i] = 2
       }
     }
   }
-  
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      let r = data[i * 3]
+      let g = data[i * 3 + 1]
+      let b = data[i * 3 + 2]
+      let alpha = 255
+
+      if (kind[i] === 1) {
+        r = g = b = alpha = 0
+      } else if (kind[i] === 2) {
+        // piksel tepi = campuran hijau G dan warna frame C (piksel frame terdekat yang bukan tepi).
+        // Alpha = posisinya di garis G→C, warnanya diganti C → tepi halus tanpa pinggiran hijau
+        const c = nearest(x, y, R, (j) => kind[j] === 0)
+        let unmixed = false
+        if (c >= 0) {
+          const cr = data[c * 3], cg = data[c * 3 + 1] - 255, cb = data[c * 3 + 2]
+          const len2 = cr * cr + cg * cg + cb * cb
+          // warna frame yang sendiri kehijauan tidak bisa dipisahkan dari hijau — biarkan apa adanya
+          if (len2 <= MIN_KEY_DISTANCE ** 2) {
+            unmixed = true
+          } else {
+            const t = Math.min(1, Math.max(0, (r * cr + (g - 255) * cg + b * cb) / len2))
+            // piksel benar-benar di garis G→C? (bukan, mis. garis tepi tipis berwarna lain)
+            const residual = Math.hypot(r - t * cr, g - 255 - t * cg, b - t * cb)
+            if (residual <= MAX_MIX_RESIDUAL) {
+              alpha = Math.round(t * 255)
+              r = data[c * 3]; g = data[c * 3 + 1]; b = data[c * 3 + 2]
+              unmixed = true
+            }
+          }
+        }
+        if (!unmixed) {
+          // campuran hijau dengan warna netral/gelap (garis tepi tipis): sisa hijau = 1 - alpha
+          const spill = g - Math.max(r, b)
+          if (spill > 0) {
+            alpha = Math.round(255 * (1 - spill / 255))
+            g = Math.max(r, b)
+          }
+        }
+      }
+
+      output[i * 4] = r
+      output[i * 4 + 1] = g
+      output[i * 4 + 2] = b
+      output[i * 4 + 3] = alpha
+    }
+  }
+
   return sharp(output, {
     raw: {
       width,

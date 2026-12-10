@@ -1,4 +1,5 @@
-import type sharp from 'sharp'
+import sharp from 'sharp'
+import { join } from 'path'
 
 export interface TextArea {
   x: number
@@ -7,37 +8,40 @@ export interface TextArea {
   h: number
 }
 
-export interface TextStyle {
-  font?: string
-  fontSize?: number
-  color?: string
-}
+// font dibawa repo (OFL) — laptop booth tidak perlu memasang Nunito; kiosk memakai file yang sama
+const FONT_FILE = join(__dirname, '..', '..', 'assets', 'fonts', 'Nunito-Regular.ttf')
+const COLOR = '#26211F'
 
 /** Custom text tamu di text_area frame — dipakai strip dan live photo agar tampilannya sama. */
-export function textOverlay(
+export async function textOverlay(
   text: string | null | undefined,
-  textArea: TextArea | undefined,
-  style: TextStyle = {}
-): sharp.OverlayOptions | null {
+  textArea: TextArea | undefined
+): Promise<sharp.OverlayOptions | null> {
   if (!text || !textArea) return null
-  // ukuran huruf mengikuti tinggi area teks yang ditandai admin (kiosk memakai rumus yang sama)
-  const { font = 'Nunito', fontSize = textFontSize(textArea), color = '#26211F' } = style
+  const w = Math.round(textArea.w)
+  const h = Math.round(textArea.h)
 
-  const svg = `
-    <svg width="${textArea.w}" height="${textArea.h}">
-      <text
-        x="${textArea.w / 2}"
-        y="${textArea.h / 2}"
-        font-family="${font}"
-        font-size="${fontSize}"
-        fill="${color}"
-        text-anchor="middle"
-        dominant-baseline="middle"
-      >${escapeXml(text)}</text>
-    </svg>
-  `
+  // dpi 72: ukuran font Pango (pt) = px, sama dengan font-size SVG di kiosk
+  let { data, info } = await sharp({
+    text: {
+      text: `<span foreground="${COLOR}">${escapeXml(text)}</span>`,
+      font: `Nunito ${textFontSize(textArea)}`,
+      fontfile: FONT_FILE,
+      dpi: 72,
+      rgba: true
+    }
+  }).png().toBuffer({ resolveWithObject: true })
 
-  return { input: Buffer.from(svg), left: textArea.x, top: textArea.y }
+  // teks lebih lebar dari kotak (huruf lebar semua) — perkecil agar tidak keluar area
+  if (info.width > w || info.height > h) {
+    ({ data, info } = await sharp(data).resize(w, h, { fit: 'inside' }).png().toBuffer({ resolveWithObject: true }))
+  }
+
+  return {
+    input: data,
+    left: Math.round(textArea.x + (w - info.width) / 2),
+    top: Math.round(textArea.y + (h - info.height) / 2)
+  }
 }
 
 /** 55% tinggi kotak, dibatasi lebar kotak agar 30 karakter tetap muat */

@@ -4,8 +4,8 @@ import { readFile, writeFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
 import type { Layout, Slot } from '@chamera/shared'
 import { photoForSlot, slotsForShot } from './slot-photo.js'
-import { textOverlay, type TextStyle } from './text-overlay.js'
-import type { PhotoFilter } from './photo-filter.js'
+import { textOverlay } from './text-overlay.js'
+import { applySharpFilter, type PhotoFilter } from './photo-filter.js'
 
 const OUTPUTS_DIR = process.env.DATA_DIR 
   ? join(process.env.DATA_DIR, 'outputs') 
@@ -17,7 +17,6 @@ export interface RenderStripOptions {
   frameKeyedPath: string
   layout: Layout
   customText?: string
-  textStyle?: TextStyle
   filter?: PhotoFilter
 }
 
@@ -28,7 +27,7 @@ export async function ensureOutputsDir() {
 }
 
 export async function renderStrip(options: RenderStripOptions): Promise<string> {
-  const { sessionId, photos, frameKeyedPath, layout, customText, textStyle, filter } = options
+  const { sessionId, photos, frameKeyedPath, layout, customText, filter } = options
   
   await ensureOutputsDir()
   
@@ -61,20 +60,41 @@ export async function renderStrip(options: RenderStripOptions): Promise<string> 
   })
 
   // satu kali composite: panggilan composite() berikutnya menggantikan, bukan menambah layer
-  const text = textOverlay(customText, text_area, textStyle)
+  const text = await textOverlay(customText, text_area)
   if (text) composites.push(text)
 
   const outputPath = join(OUTPUTS_DIR, `${sessionId}_strip.jpg`)
 
   await base
     .composite(composites)
-    .jpeg({
-      quality: 95,
-      mozjpeg: true
-    })
+    // 4:4:4 = tepi merah frame & teks tetap tajam (4:2:0 membuatnya luntur); 300 DPI = 4x6 inci saat dicetak
+    .jpeg({ quality: 95, mozjpeg: true, chromaSubsampling: '4:4:4' })
+    .withMetadata({ density: 300 })
     .toFile(outputPath)
   
   return outputPath
+}
+
+/**
+ * Foto satuan untuk halaman download: tiap jepretan di resolusi asli kamera (tanpa frame), filter sesi
+ * ikut diterapkan. Output bertipe photo_1..photo_N, urut jepretan.
+ */
+export async function renderPhotos(options: {
+  sessionId: string
+  photos: Array<{ slot_index: number; path: string }>
+  filter?: PhotoFilter
+}): Promise<Array<{ type: string; path: string }>> {
+  await ensureOutputsDir()
+  const sorted = [...options.photos].sort((a, b) => a.slot_index - b.slot_index)
+  return Promise.all(sorted.map(async (photo, i) => {
+    // perantara PNG lossless: toBuffer() tanpa format = JPEG q80 (kualitas turun sebelum filter)
+    const { data, info } = await sharp(photo.path).rotate().png({ compressionLevel: 0 }).toBuffer({ resolveWithObject: true })
+    const outputPath = join(OUTPUTS_DIR, `${options.sessionId}_photo_${i + 1}.jpg`)
+    await (await applySharpFilter(data, options.filter, info.width))
+      .jpeg({ quality: 95, mozjpeg: true, chromaSubsampling: '4:4:4' })
+      .toFile(outputPath)
+    return { type: `photo_${i + 1}`, path: outputPath }
+  }))
 }
 
 export async function renderTestStrip(): Promise<Buffer> {
