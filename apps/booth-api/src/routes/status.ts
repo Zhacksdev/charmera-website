@@ -57,6 +57,8 @@ router.get('/', async (req, res) => {
       print_debug: (config as any)?.print_debug === true,
       printer,
       ffmpeg_ok: ffmpeg,
+      // resolusi kamera dari admin (Perangkat > Kamera), dipakai kiosk saat membuka kamera
+      camera: config?.camera || null,
       preflight: preflightResult,
       outbox_pending: outboxPending.count,
       disk_free_gb: diskFreeGb,

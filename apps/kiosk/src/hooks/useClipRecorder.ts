@@ -39,7 +39,8 @@ export function useClipRecorder(options: UseClipRecorderOptions = {}) {
 
       const recorder = new MediaRecorder(stream, { 
         mimeType: resolvedMimeType,
-        videoBitsPerSecond: 2500000
+        // 6 Mbps: 2.5 Mbps terlihat kotak-kotak di 1080p saat tamu bergerak
+        videoBitsPerSecond: 6000000
       })
       mediaRecorderRef.current = recorder
 

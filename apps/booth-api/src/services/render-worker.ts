@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '../db/index.js'
 import { logger } from './logger.js'
-import { renderStrip } from './render-strip.js'
+import { renderStrip, renderPhotos } from './render-strip.js'
 import { renderGif } from './render-gif.js'
 import { renderLivePhoto, liveOutputPaths } from './render-live.js'
 import { existsSync } from 'fs'
@@ -15,7 +15,7 @@ import type { Layout } from '@chamera/shared'
 export interface RenderJob {
   id: string
   sessionId: string
-  type: 'strip' | 'gif' | 'live_h264' | 'live_h265'
+  type: 'strip' | 'photos' | 'gif' | 'live_h264' | 'live_h265'
   status: 'pending' | 'rendering' | 'done' | 'failed'
   attempts: number
   error?: string
@@ -96,18 +96,22 @@ async function processNextRenderJob() {
         WHERE id = ?
       `).run(new Date().toISOString(), job.id)
       
-      db.prepare(`
-        INSERT INTO outputs (id, session_id, type, path, status, created_at)
-        VALUES (?, ?, ?, ?, 'done', ?)
-      `).run(uuidv4(), job.session_id, job.type, outputPath, new Date().toISOString())
-      
+      // job 'photos' menghasilkan beberapa file (photo_1..N), job lain satu file bertipe sama dengan job
+      const results = typeof outputPath === 'string' ? [{ type: job.type, path: outputPath }] : outputPath
+      for (const r of results) {
+        db.prepare(`
+          INSERT INTO outputs (id, session_id, type, path, status, created_at)
+          VALUES (?, ?, ?, ?, 'done', ?)
+        `).run(uuidv4(), job.session_id, r.type, r.path, new Date().toISOString())
+      }
+
       logger.info({ job_id: job.id, type: job.type }, 'Render job completed')
 
       // unggah ke cloud segera (strip dulu) — halaman download menampilkan file satu per satu.
       // Selama Preview sesi belum ada di cloud; finalizeSession mengantre output yang sudah jadi.
       const status = (db.prepare('SELECT status FROM sessions WHERE id = ?').get(job.session_id) as { status: string } | undefined)?.status
       if (status && ['processing', 'completed', 'failed'].includes(status)) {
-        queueOutput(job.session_id, job.type, outputPath)
+        for (const r of results) queueOutput(job.session_id, r.type, r.path)
       }
       
     } catch (err: any) {
@@ -131,7 +135,7 @@ async function processNextRenderJob() {
   }
 }
 
-async function processRenderJob(job: any): Promise<string> {
+async function processRenderJob(job: any): Promise<string | Array<{ type: string; path: string }>> {
   const session = db.prepare(`
     SELECT * FROM sessions WHERE id = ?
   `).get(job.session_id) as any
@@ -180,6 +184,13 @@ async function processRenderJob(job: any): Promise<string> {
         filter: session.filter
       })
       
+    case 'photos':
+      return await renderPhotos({
+        sessionId: job.session_id,
+        photos: photos.map(p => ({ slot_index: p.slot_index, path: p.path })),
+        filter: session.filter
+      })
+
     case 'gif':
       const gifConfig = (getConfig() as any)?.gif_config || {}
       return await renderGif({
@@ -226,6 +237,7 @@ async function processRenderJob(job: any): Promise<string> {
         durationSec: liveConfig.clip_sec || config?.timers?.countdown || 5,
         codec: liveConfig.codec,
         previewH264: liveConfig.preview_h264,
+        maxWidth: liveConfig.max_width,
         filter: session.filter
       })
       

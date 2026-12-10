@@ -54,6 +54,7 @@ export async function renderGif(options: RenderGifOptions): Promise<string> {
     const resized = await sharp(sortedPhotos[i].path)
       .rotate()
       .resize(width, height, { fit: 'cover', position: 'centre' })
+      .png({ compressionLevel: 0 }) // lossless; toBuffer() tanpa format = JPEG q80
       .toBuffer()
     const frame = await (await applySharpFilter(resized, filter, width)).png().toBuffer()
     const framePath = join(OUTPUTS_DIR, `${sessionId}_frame_${i}.png`)
@@ -62,32 +63,23 @@ export async function renderGif(options: RenderGifOptions): Promise<string> {
   }
 
   const outputPath = join(OUTPUTS_DIR, `${sessionId}_anim.gif`)
-  const palettePath = join(OUTPUTS_DIR, `${sessionId}_palette.png`)
   const framePattern = join(OUTPUTS_DIR, `${sessionId}_frame_%d.png`)
 
   try {
-    await runFfmpeg([
-        '-y',
-        '-start_number', '0',
-        '-i', framePattern,
-        '-vf', `palettegen=stats_mode=diff`,
-        palettePath
-      ], 'Palette generation')
-
     const fps = 1000 / frameDurationMs
 
+    // palet 256 warna per foto (bukan satu palet bersama) + dither difusi: kulit tidak belang/berpola
     await runFfmpeg([
         '-y',
         '-framerate', fps.toString(),
         '-start_number', '0',
         '-i', framePattern,
-        '-i', palettePath,
-        '-lavfi', `paletteuse=dither=bayer:bayer_scale=5`,
+        '-lavfi', 'split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=sierra2_4a',
         '-loop', '0',
         outputPath
       ], 'GIF generation')
   } finally {
-    for (const path of [...framePaths, palettePath]) {
+    for (const path of framePaths) {
       await unlink(path).catch(() => {})
     }
   }

@@ -40,6 +40,8 @@ export async function photoForSlot(
   const resized = await sharp(photo)
     .rotate()
     .resize(right - left, bottom - top, { fit: 'cover', position: 'centre' })
+    // PNG lossless: toBuffer() tanpa format = JPEG q80, kualitas turun sebelum masuk strip
+    .png({ compressionLevel: 0 })
     .toBuffer()
   const input = await (await applySharpFilter(resized, filter, right - left)).toBuffer()
 

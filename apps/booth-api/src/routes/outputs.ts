@@ -32,8 +32,9 @@ router.get('/:sessionId/result', (req, res) => {
       return res.status(404).json({ error: 'Session not found' })
     }
     
+    // foto satuan (photo_N) hanya untuk halaman download — tidak tampil & tidak dihitung di kiosk
     const outputs = db.prepare(`
-      SELECT id, type, status, path, s3_key FROM outputs WHERE session_id = ?
+      SELECT id, type, status, path, s3_key FROM outputs WHERE session_id = ? AND type NOT LIKE 'photo%'
     `).all(sessionId)
 
     const printJob = db.prepare(`
@@ -53,7 +54,7 @@ router.get('/:sessionId/result', (req, res) => {
       WHERE session_id = ? AND status = 'failed'
     `).all(sessionId) as any[]
 
-    const totalJobs = db.prepare(`SELECT COUNT(*) AS n FROM render_jobs WHERE session_id = ?`).get(sessionId) as { n: number }
+    const totalJobs = db.prepare(`SELECT COUNT(*) AS n FROM render_jobs WHERE session_id = ? AND type != 'photos'`).get(sessionId) as { n: number }
 
     const allDone = outputs.length > 0 && outputs.every((o: any) => o.status === 'done') && pendingJobs.length === 0
     

@@ -55,7 +55,8 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
     durationSec = 5,
     codec = 'h265',
     previewH264 = true,
-    maxWidth = 1080,
+    // 1800 = kanvas frame penuh (1200x1800), tanpa diperkecil
+    maxWidth = 1800,
     filter
   } = options
 
@@ -76,7 +77,8 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
 
   try {
     // WebM dari MediaRecorder sering tanpa timestamp/durasi yang rapi — samakan dulu ke MP4 30fps.
-    // Paralel + diperkecil (slot di video hanya ±300 px) + ultrafast: file sementara, kualitas cukup
+    // Paralel + ultrafast crf 16 (file sementara, hampir lossless). Resolusi kamera dipertahankan
+    // (maks 1920) agar slot besar di kanvas penuh tidak buram
     const normalizedClips = await Promise.all(sortedClips.map(async (clip, i) => {
       const outputPath = join(OUTPUTS_DIR, `${sessionId}_clip_${i}_normalized.mp4`)
       tempFiles.push(outputPath)
@@ -85,10 +87,10 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
           '-i', clip.path,
           '-an',
           '-r', '30',
-          '-vf', `${clip.flipped ? 'hflip,' : ''}scale='min(640,iw)':-2`,
+          '-vf', `${clip.flipped ? 'hflip,' : ''}scale='min(1920,iw)':-2:flags=lanczos`,
           '-c:v', 'libx264',
           '-preset', 'ultrafast',
-          '-crf', '18',
+          '-crf', '16',
           '-pix_fmt', 'yuv420p',
           outputPath
         ], 'Clip normalization')
@@ -97,7 +99,7 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
 
     // layer atas: PNG frame + custom text, dirender di resolusi kanvas lalu diperkecil
     const overlays: sharp.OverlayOptions[] = [{ input: framePath, left: 0, top: 0 }]
-    const text = textOverlay(customText, layout.text_area)
+    const text = await textOverlay(customText, layout.text_area)
     if (text) overlays.push(text)
     const frameOverlayPath = join(OUTPUTS_DIR, `${sessionId}_frame_overlay.png`)
     tempFiles.push(frameOverlayPath)
@@ -135,7 +137,7 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
       targets.forEach((t, k) => {
         // filter warna/blur pilihan tamu hanya pada klip, frame di atasnya tetap warna asli
         const look = ffmpegFilter(filter, t.w, labels[k])
-        filters.push(`[${labels[k]}src]scale=${t.w}:${t.h}:force_original_aspect_ratio=increase,crop=${t.w}:${t.h},setsar=1${look ? `,${look}` : ''}[${labels[k]}]`)
+        filters.push(`[${labels[k]}src]scale=${t.w}:${t.h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${t.w}:${t.h},setsar=1${look ? `,${look}` : ''}[${labels[k]}]`)
         const out = `layer${layerCount++}`
         filters.push(`[${lastLayer}][${labels[k]}]overlay=${t.left}:${t.top}:shortest=1[${out}]`)
         lastLayer = out
@@ -148,7 +150,7 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
     // satu kali komposit, dua keluaran (H.265 unduhan + H.264 720p preview) — tanpa decode ulang
     if (wantH264) {
       filters.push(`[${lastLayer}][${frameInputIdx}:v]overlay=0:0:shortest=1,format=yuv420p,split=2[output][preview_src]`)
-      filters.push(`[preview_src]scale=-2:720[preview]`)
+      filters.push(`[preview_src]scale=-2:'min(1080,ih)':flags=lanczos[preview]`)
     } else {
       filters.push(`[${lastLayer}][${frameInputIdx}:v]overlay=0:0:shortest=1,format=yuv420p[output]`)
     }
@@ -157,13 +159,14 @@ export async function renderLivePhoto(options: RenderLiveOptions): Promise<{ h26
     // tamu tidak perlu menunggu lama sampai Live muncul di halaman download
     const h265Args = [
       '-map', '[output]', '-t', String(duration), '-an',
-      '-c:v', 'libx265', '-preset', 'veryfast', '-crf', '28', '-tag:v', 'hvc1',
+      // crf 22: crf 28 terlihat kotak-kotak di area kulit/gerak
+      '-c:v', 'libx265', '-preset', 'veryfast', '-crf', '22', '-tag:v', 'hvc1',
       '-x265-params', 'log-level=error',
       '-movflags', '+faststart', h265Path
     ]
     const h264Args = wantH264 ? [
       '-map', '[preview]', '-t', String(duration), '-an',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart', livePreviewPath
     ] : []
 
