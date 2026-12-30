@@ -1,61 +1,72 @@
-# Chamera Photobooth
+# Charmera Photobooth
 
-Photobooth self-service berbasis web (brand: **Chamera**), berjalan dalam mode kiosk di laptop dengan kamera dan printer 4R. Local-first: sesi, render, dan cetak berjalan tanpa internet, lalu disinkronkan ke cloud secara async untuk QR download dan dashboard.
+A self-service photobooth for events. Guests pick a frame, take their photos, and leave with a printed 4R strip and a QR code for downloading the photos, a GIF and a live photo.
 
-## Alur Tamu
+The booth is local-first. Sessions, rendering and printing all run on the booth laptop, so it keeps working when the venue has no internet. Results sync to the cloud once a connection is available.
 
-Start → Pilih Frame → Action (foto + countdown) → Preview → Processing → Result (QR) → Closing
+## Architecture
 
-## Output
-
-- **Strip Photo** — 4R (1200x1800 px, 300 DPI), JPEG
-- **GIF** — animasi foto tiap slot
-- **Live Photo** — klip tiap slot diputar bersamaan, H.265 (unduh) + H.264 (preview)
-
-## Arsitektur
-
-```
-apps/
-├── kiosk/          Kiosk UI (Next.js, laptop booth)
-├── booth-api/      Booth API lokal (Express + SQLite, 127.0.0.1)
-├── cloud-api/      Cloud API (Public, Device, Admin)
-├── download/       Halaman download publik (Next.js)
-└── admin/          Dashboard admin (Next.js)
-
-packages/
-├── shared/         Tipe, skema Zod, konstanta
-├── frame-engine/   Deteksi green screen + komposit render
-├── config/         Konfigurasi TypeScript
-└── device-auth/    Autentikasi device key
+```mermaid
+flowchart LR
+  subgraph Booth["Booth laptop (works offline)"]
+    KIOSK["Kiosk<br/>Next.js"] --> API["Booth API<br/>Express + SQLite"]
+    API --> RENDER["Render worker<br/>Sharp + ffmpeg"]
+    RENDER --> PRINT["4R printer"]
+    API --> SYNC["Sync worker"]
+  end
+  subgraph Cloud
+    CLOUD["Cloud API<br/>Express"] --> STORE[("Supabase + S3 storage")]
+    DL["Download page<br/>Next.js"] --> STORE
+    ADMIN["Admin dashboard<br/>Next.js"] --> STORE
+  end
+  SYNC -- "when online" --> CLOUD
 ```
 
-## Prasyarat
+| Path | What it does |
+|---|---|
+| `apps/kiosk` | Guest screens: frame choice, camera, countdown, preview, QR code |
+| `apps/booth-api` | Local API on `127.0.0.1` for sessions, rendering, printing and sync |
+| `apps/cloud-api` | Public, device and admin endpoints |
+| `apps/download` | The page behind the QR code |
+| `apps/admin` | Frames, sessions, revenue, timers and booth status |
+| `packages/frame-engine` | Finds the photo slots in a frame and places the photos in them |
+| `packages/shared` | Shared types, Zod schemas and constants |
 
-- Node.js 20 LTS, pnpm
-- ffmpeg (render GIF & live photo)
-- Printer 4R terpasang di OS (mode fisik)
+## Design decisions
 
-## Menjalankan
+- **Changes go to a queue first.** The booth writes each change to an `outbox` table in SQLite. A worker sends them in priority order and waits longer after each failure, up to 60 seconds. Guests never wait for the network.
+- **No extra services on the laptop.** The render, print and sync queues all live in the same SQLite database, so there is no Redis to install.
+- **Frames need no manual setup.** Designers paint the photo areas green. The frame engine finds those areas, including soft edges, and unit tests cover the detection.
+- **Data access is limited in the database.** Row level security is enabled on every Supabase table, and managing admin accounts requires a login with verified MFA.
 
-Booth dengan tablet + laptop Windows: [`guide/RUNNING-TABLET.md`](guide/RUNNING-TABLET.md).
+## Run it locally
+
+You need Node.js 20, pnpm and ffmpeg. A 4R printer is only needed for real prints.
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-- Kiosk: `http://localhost:3000`
-- Booth API: `http://127.0.0.1:4000`
-- Download: `http://localhost:3001`
-- Admin: `http://localhost:3002`
-- Cloud API: `http://localhost:4001`
+| App | Address |
+|---|---|
+| Kiosk | `http://localhost:3000` |
+| Booth API | `http://127.0.0.1:4000` |
+| Download page | `http://localhost:3001` |
+| Admin | `http://localhost:3002` |
+| Cloud API | `http://localhost:4001` |
 
-## Konfigurasi
+Each app reads its own `.env` file. The variables are listed in [`guide/12-SETUP.md`](guide/12-SETUP.md). Never commit real values.
 
-Isi `.env` di tiap app (jangan di-commit). Variabel booth ada di `guide/RUNNING-TABLET.md`, variabel cloud di `guide/DEPLOY-VERCEL.md`.
+## Tests
 
-## Dokumentasi
+```bash
+pnpm test                                    # unit tests for the frame engine
+pnpm --filter @chamera/booth-api test:e2e    # checks a running booth API
+```
 
-- `guide/RUNNING-TABLET.md` — **cara running booth di tablet** (mulai dari sini)
-- `guide/DEPLOY-VERCEL.md` — **checklist deploy cloud ke Vercel**
-- `guide/` — PRD, arsitektur, data model, API, printing, dan brand guide
+The second command needs a separate data folder and a few variables. They are described at the top of [`apps/booth-api/scripts/e2e-check.mjs`](apps/booth-api/scripts/e2e-check.mjs).
+
+## Documentation
+
+The product and technical documents are in [`guide/`](guide/), written in Indonesian. Start with [architecture](guide/03-ARCHITECTURE.md), or [running the booth on a tablet](guide/RUNNING-TABLET.md).
